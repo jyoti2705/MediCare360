@@ -1,0 +1,31 @@
+
+# Maven build files
+target/
+.mvn/wrapper/maven-wrapper.jar
+
+# IntelliJ
+.idea/
+*.iml
+
+# Eclipse
+.classpath
+.project
+.settings/
+
+# VS Code
+.vscode/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+application-local.properties
+*.secret
+
+# Logs
+*.log
+logs/
+
+# OS files
+.DS_Store
+Thumbs.db
