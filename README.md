@@ -108,6 +108,12 @@ Core backend modules have been implemented and tested. Docker containerization a
 - Cloud deployment
 - Monitoring and centralized logging
 
+## Screenshots
+
+### Swagger API Overview
+
+![Swagger API Overview](screenshots/swagger-overview.png)
+
 ## Author
 
 Jyoti Achary
