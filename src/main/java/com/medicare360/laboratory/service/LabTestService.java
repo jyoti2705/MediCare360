@@ -3,6 +3,8 @@ package com.medicare360.laboratory.service;
 
 import com.medicare360.auth.entity.AppUser;
 import com.medicare360.auth.repository.AppUserRepository;
+import com.medicare360.appointment.enums.AppointmentStatus;
+import com.medicare360.appointment.repository.AppointmentRepository;
 import com.medicare360.common.enums.UserRole;
 import com.medicare360.doctor.entity.Doctor;
 import com.medicare360.doctor.repository.DoctorRepository;
@@ -27,17 +29,20 @@ public class LabTestService {
     private final AppUserRepository appUserRepository;
     private final PatientRepository patientRepository;
     private final DoctorRepository doctorRepository;
+    private final AppointmentRepository appointmentRepository;
 
     public LabTestService(
             LabTestRepository labTestRepository,
             AppUserRepository appUserRepository,
             PatientRepository patientRepository,
-            DoctorRepository doctorRepository) {
+            DoctorRepository doctorRepository,
+            AppointmentRepository appointmentRepository) {
 
         this.labTestRepository = labTestRepository;
         this.appUserRepository = appUserRepository;
         this.patientRepository = patientRepository;
         this.doctorRepository = doctorRepository;
+        this.appointmentRepository = appointmentRepository;
     }
 
     @Transactional
@@ -55,6 +60,22 @@ public class LabTestService {
 
         Patient patient = patientRepository.findById(request.getPatientId())
                 .orElseThrow(() -> new IllegalArgumentException("Patient not found"));
+
+        boolean hasValidAppointment =
+                appointmentRepository.existsByDoctorIdAndPatientIdAndStatusIn(
+                        doctor.getId(),
+                        patient.getId(),
+                        List.of(
+                                AppointmentStatus.CONFIRMED,
+                                AppointmentStatus.COMPLETED
+                        )
+                );
+
+        if (!hasValidAppointment) {
+            throw new IllegalArgumentException(
+                    "You can order lab tests only for patients "
+                            + "with a confirmed or completed appointment");
+        }
 
         LabTest test = new LabTest();
         test.setPatient(patient);

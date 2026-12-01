@@ -1,6 +1,8 @@
 
 package com.medicare360.laboratory.service;
 
+import com.medicare360.appointment.enums.AppointmentStatus;
+import com.medicare360.appointment.repository.AppointmentRepository;
 import com.medicare360.auth.entity.AppUser;
 import com.medicare360.auth.repository.AppUserRepository;
 import com.medicare360.common.enums.UserRole;
@@ -20,12 +22,11 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -43,6 +44,9 @@ class LabTestServiceTest {
     @Mock
     private DoctorRepository doctorRepository;
 
+    @Mock
+    private AppointmentRepository appointmentRepository;
+
     @InjectMocks
     private LabTestService labTestService;
 
@@ -51,16 +55,31 @@ class LabTestServiceTest {
 
         AppUser user = createUser(1L, "doctor@gmail.com", UserRole.DOCTOR);
         Doctor doctor = createDoctor(10L, user);
-        Patient patient = createPatient(20L, createUser(2L, "patient@gmail.com", UserRole.PATIENT));
+        Patient patient = createPatient(
+                20L,
+                createUser(2L, "patient@gmail.com", UserRole.PATIENT)
+        );
 
         LabTestRequest request = createRequest();
 
         when(appUserRepository.findByEmail("doctor@gmail.com"))
                 .thenReturn(Optional.of(user));
+
         when(doctorRepository.findByUserId(1L))
                 .thenReturn(Optional.of(doctor));
+
         when(patientRepository.findById(20L))
                 .thenReturn(Optional.of(patient));
+
+        when(appointmentRepository.existsByDoctorIdAndPatientIdAndStatusIn(
+                eq(10L),
+                eq(20L),
+                eq(List.of(
+                        AppointmentStatus.CONFIRMED,
+                        AppointmentStatus.COMPLETED
+                ))
+        )).thenReturn(true);
+
         when(labTestRepository.save(any(LabTest.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -75,13 +94,58 @@ class LabTestServiceTest {
     }
 
     @Test
+    void createTestShouldRejectWhenNoValidAppointmentExists() {
+
+        AppUser user = createUser(1L, "doctor@gmail.com", UserRole.DOCTOR);
+        Doctor doctor = createDoctor(10L, user);
+        Patient patient = createPatient(
+                20L,
+                createUser(2L, "patient@gmail.com", UserRole.PATIENT)
+        );
+
+        when(appUserRepository.findByEmail("doctor@gmail.com"))
+                .thenReturn(Optional.of(user));
+
+        when(doctorRepository.findByUserId(1L))
+                .thenReturn(Optional.of(doctor));
+
+        when(patientRepository.findById(20L))
+                .thenReturn(Optional.of(patient));
+
+        when(appointmentRepository.existsByDoctorIdAndPatientIdAndStatusIn(
+                eq(10L),
+                eq(20L),
+                anyList()
+        )).thenReturn(false);
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> labTestService.createTest(
+                        createRequest(), "doctor@gmail.com"
+                )
+        );
+
+        assertEquals(
+                "You can order lab tests only for patients "
+                        + "with a confirmed or completed appointment",
+                exception.getMessage()
+        );
+
+        verify(labTestRepository, never()).save(any(LabTest.class));
+    }
+
+    @Test
     void createTestShouldThrowWhenUserNotFound() {
 
         when(appUserRepository.findByEmail("unknown@gmail.com"))
                 .thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class,
-                () -> labTestService.createTest(createRequest(), "unknown@gmail.com"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> labTestService.createTest(
+                        createRequest(), "unknown@gmail.com"
+                )
+        );
     }
 
     @Test
@@ -94,7 +158,10 @@ class LabTestServiceTest {
 
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> labTestService.createTest(createRequest(), "patient@gmail.com"));
+                () -> labTestService.createTest(
+                        createRequest(), "patient@gmail.com"
+                )
+        );
 
         assertEquals("Only doctors can order lab tests", exception.getMessage());
     }
@@ -106,11 +173,16 @@ class LabTestServiceTest {
 
         when(appUserRepository.findByEmail("doctor@gmail.com"))
                 .thenReturn(Optional.of(user));
+
         when(doctorRepository.findByUserId(1L))
                 .thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class,
-                () -> labTestService.createTest(createRequest(), "doctor@gmail.com"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> labTestService.createTest(
+                        createRequest(), "doctor@gmail.com"
+                )
+        );
     }
 
     @Test
@@ -121,23 +193,31 @@ class LabTestServiceTest {
 
         when(appUserRepository.findByEmail("doctor@gmail.com"))
                 .thenReturn(Optional.of(user));
+
         when(doctorRepository.findByUserId(1L))
                 .thenReturn(Optional.of(doctor));
+
         when(patientRepository.findById(20L))
                 .thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class,
-                () -> labTestService.createTest(createRequest(), "doctor@gmail.com"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> labTestService.createTest(
+                        createRequest(), "doctor@gmail.com"
+                )
+        );
     }
 
     @Test
     void getMyTestsShouldReturnLabTests() {
 
         Patient patient = createPatient(
-                20L, createUser(2L, "patient@gmail.com", UserRole.PATIENT));
+                20L, createUser(2L, "patient@gmail.com", UserRole.PATIENT)
+        );
 
         Doctor doctor = createDoctor(
-                10L, createUser(1L, "doctor@gmail.com", UserRole.DOCTOR));
+                10L, createUser(1L, "doctor@gmail.com", UserRole.DOCTOR)
+        );
 
         LabTest test = createLabTest(patient, doctor);
 
@@ -166,10 +246,12 @@ class LabTestServiceTest {
     void getDoctorTestsShouldReturnLabTests() {
 
         Patient patient = createPatient(
-                20L, createUser(2L, "patient@gmail.com", UserRole.PATIENT));
+                20L, createUser(2L, "patient@gmail.com", UserRole.PATIENT)
+        );
 
         Doctor doctor = createDoctor(
-                10L, createUser(1L, "doctor@gmail.com", UserRole.DOCTOR));
+                10L, createUser(1L, "doctor@gmail.com", UserRole.DOCTOR)
+        );
 
         LabTest test = createLabTest(patient, doctor);
 
@@ -201,22 +283,28 @@ class LabTestServiceTest {
         Doctor doctor = createDoctor(10L, user);
 
         Patient patient = createPatient(
-                20L, createUser(2L, "patient@gmail.com", UserRole.PATIENT));
+                20L, createUser(2L, "patient@gmail.com", UserRole.PATIENT)
+        );
 
         LabTest test = createLabTest(patient, doctor);
 
-        LabTestUpdateRequest request = createUpdateRequest("Normal", "COMPLETED");
+        LabTestUpdateRequest request =
+                createUpdateRequest("Normal", "COMPLETED");
 
         when(appUserRepository.findByEmail("doctor@gmail.com"))
                 .thenReturn(Optional.of(user));
+
         when(doctorRepository.findByUserId(1L))
                 .thenReturn(Optional.of(doctor));
+
         when(labTestRepository.findById(100L))
                 .thenReturn(Optional.of(test));
+
         when(labTestRepository.save(test)).thenReturn(test);
 
         var response = labTestService.updateTestResult(
-                100L, request, "doctor@gmail.com");
+                100L, request, "doctor@gmail.com"
+        );
 
         assertEquals("Normal", response.getResult());
         assertEquals("COMPLETED", response.getStatus());
@@ -230,10 +318,14 @@ class LabTestServiceTest {
         when(appUserRepository.findByEmail("unknown@gmail.com"))
                 .thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(
+                IllegalArgumentException.class,
                 () -> labTestService.updateTestResult(
-                        100L, createUpdateRequest("Normal", "COMPLETED"),
-                        "unknown@gmail.com"));
+                        100L,
+                        createUpdateRequest("Normal", "COMPLETED"),
+                        "unknown@gmail.com"
+                )
+        );
     }
 
     @Test
@@ -247,8 +339,11 @@ class LabTestServiceTest {
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
                 () -> labTestService.updateTestResult(
-                        100L, createUpdateRequest("Normal", "COMPLETED"),
-                        "patient@gmail.com"));
+                        100L,
+                        createUpdateRequest("Normal", "COMPLETED"),
+                        "patient@gmail.com"
+                )
+        );
 
         assertEquals("Only doctors can update lab results", exception.getMessage());
     }
@@ -260,13 +355,18 @@ class LabTestServiceTest {
 
         when(appUserRepository.findByEmail("doctor@gmail.com"))
                 .thenReturn(Optional.of(user));
+
         when(doctorRepository.findByUserId(1L))
                 .thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(
+                IllegalArgumentException.class,
                 () -> labTestService.updateTestResult(
-                        100L, createUpdateRequest("Normal", "COMPLETED"),
-                        "doctor@gmail.com"));
+                        100L,
+                        createUpdateRequest("Normal", "COMPLETED"),
+                        "doctor@gmail.com"
+                )
+        );
     }
 
     @Test
@@ -277,15 +377,21 @@ class LabTestServiceTest {
 
         when(appUserRepository.findByEmail("doctor@gmail.com"))
                 .thenReturn(Optional.of(user));
+
         when(doctorRepository.findByUserId(1L))
                 .thenReturn(Optional.of(doctor));
+
         when(labTestRepository.findById(100L))
                 .thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(
+                IllegalArgumentException.class,
                 () -> labTestService.updateTestResult(
-                        100L, createUpdateRequest("Normal", "COMPLETED"),
-                        "doctor@gmail.com"));
+                        100L,
+                        createUpdateRequest("Normal", "COMPLETED"),
+                        "doctor@gmail.com"
+                )
+        );
     }
 
     @Test
@@ -295,28 +401,37 @@ class LabTestServiceTest {
         Doctor doctor = createDoctor(10L, user);
 
         Doctor anotherDoctor = createDoctor(
-                11L, createUser(3L, "another@gmail.com", UserRole.DOCTOR));
+                11L, createUser(3L, "another@gmail.com", UserRole.DOCTOR)
+        );
 
         Patient patient = createPatient(
-                20L, createUser(2L, "patient@gmail.com", UserRole.PATIENT));
+                20L, createUser(2L, "patient@gmail.com", UserRole.PATIENT)
+        );
 
         LabTest test = createLabTest(patient, anotherDoctor);
 
         when(appUserRepository.findByEmail("doctor@gmail.com"))
                 .thenReturn(Optional.of(user));
+
         when(doctorRepository.findByUserId(1L))
                 .thenReturn(Optional.of(doctor));
+
         when(labTestRepository.findById(100L))
                 .thenReturn(Optional.of(test));
 
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
                 () -> labTestService.updateTestResult(
-                        100L, createUpdateRequest("Normal", "COMPLETED"),
-                        "doctor@gmail.com"));
+                        100L,
+                        createUpdateRequest("Normal", "COMPLETED"),
+                        "doctor@gmail.com"
+                )
+        );
 
-        assertEquals("You cannot update another doctor's lab test",
-                exception.getMessage());
+        assertEquals(
+                "You cannot update another doctor's lab test",
+                exception.getMessage()
+        );
 
         verify(labTestRepository, never()).save(any(LabTest.class));
     }
@@ -328,22 +443,28 @@ class LabTestServiceTest {
         Doctor doctor = createDoctor(10L, user);
 
         Patient patient = createPatient(
-                20L, createUser(2L, "patient@gmail.com", UserRole.PATIENT));
+                20L, createUser(2L, "patient@gmail.com", UserRole.PATIENT)
+        );
 
         LabTest test = createLabTest(patient, doctor);
 
         when(appUserRepository.findByEmail("doctor@gmail.com"))
                 .thenReturn(Optional.of(user));
+
         when(doctorRepository.findByUserId(1L))
                 .thenReturn(Optional.of(doctor));
+
         when(labTestRepository.findById(100L))
                 .thenReturn(Optional.of(test));
 
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
                 () -> labTestService.updateTestResult(
-                        100L, createUpdateRequest("Normal", "INVALID"),
-                        "doctor@gmail.com"));
+                        100L,
+                        createUpdateRequest("Normal", "INVALID"),
+                        "doctor@gmail.com"
+                )
+        );
 
         assertEquals("Invalid lab test status", exception.getMessage());
     }
@@ -373,7 +494,9 @@ class LabTestServiceTest {
         user.setId(id);
         user.setEmail(email);
         user.setRole(role);
-        user.setFullName(role == UserRole.DOCTOR ? "Doctor One" : "Patient One");
+        user.setFullName(
+                role == UserRole.DOCTOR ? "Doctor One" : "Patient One"
+        );
 
         return user;
     }
