@@ -19,4 +19,9 @@ public interface AppointmentRepository
     );
     List<Appointment> findByPatientUserEmail(String email);
     List<Appointment> findByDoctorUserEmail(String email);
+    boolean existsByDoctorIdAndPatientIdAndStatusIn(
+            Long doctorId,
+            Long patientId,
+            List<AppointmentStatus> statuses
+    );
 }
