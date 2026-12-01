@@ -1,6 +1,8 @@
 
 package com.medicare360.prescription.service;
 
+import com.medicare360.appointment.enums.AppointmentStatus;
+import com.medicare360.appointment.repository.AppointmentRepository;
 import com.medicare360.auth.entity.AppUser;
 import com.medicare360.auth.repository.AppUserRepository;
 import com.medicare360.common.enums.UserRole;
@@ -25,17 +27,20 @@ public class PrescriptionService {
     private final AppUserRepository appUserRepository;
     private final PatientRepository patientRepository;
     private final DoctorRepository doctorRepository;
+    private final AppointmentRepository appointmentRepository;
 
     public PrescriptionService(
             PrescriptionRepository prescriptionRepository,
             AppUserRepository appUserRepository,
             PatientRepository patientRepository,
-            DoctorRepository doctorRepository) {
+            DoctorRepository doctorRepository,
+            AppointmentRepository appointmentRepository) {
 
         this.prescriptionRepository = prescriptionRepository;
         this.appUserRepository = appUserRepository;
         this.patientRepository = patientRepository;
         this.doctorRepository = doctorRepository;
+        this.appointmentRepository = appointmentRepository;
     }
 
     @Transactional
@@ -43,17 +48,37 @@ public class PrescriptionService {
             PrescriptionRequest request, String email) {
 
         AppUser user = appUserRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() ->
+                        new IllegalArgumentException("User not found"));
 
         if (user.getRole() != UserRole.DOCTOR) {
-            throw new IllegalArgumentException("Only doctors can create prescriptions");
+            throw new IllegalArgumentException(
+                    "Only doctors can create prescriptions");
         }
 
         Doctor doctor = doctorRepository.findByUserId(user.getId())
-                .orElseThrow(() -> new IllegalArgumentException("Doctor profile not found"));
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Doctor profile not found"));
 
         Patient patient = patientRepository.findById(request.getPatientId())
-                .orElseThrow(() -> new IllegalArgumentException("Patient not found"));
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Patient not found"));
+
+        boolean hasValidAppointment =
+                appointmentRepository.existsByDoctorIdAndPatientIdAndStatusIn(
+                        doctor.getId(),
+                        patient.getId(),
+                        List.of(
+                                AppointmentStatus.CONFIRMED,
+                                AppointmentStatus.COMPLETED
+                        )
+                );
+
+        if (!hasValidAppointment) {
+            throw new IllegalArgumentException(
+                    "You can create a prescription only for patients "
+                            + "with a confirmed or completed appointment");
+        }
 
         Prescription prescription = new Prescription();
         prescription.setDoctor(doctor);

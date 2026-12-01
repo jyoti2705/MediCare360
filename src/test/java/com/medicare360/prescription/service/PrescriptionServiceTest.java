@@ -1,6 +1,8 @@
 
 package com.medicare360.prescription.service;
 
+import com.medicare360.appointment.enums.AppointmentStatus;
+import com.medicare360.appointment.repository.AppointmentRepository;
 import com.medicare360.auth.entity.AppUser;
 import com.medicare360.auth.repository.AppUserRepository;
 import com.medicare360.common.enums.UserRole;
@@ -26,7 +28,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -43,6 +45,9 @@ class PrescriptionServiceTest {
 
     @Mock
     private DoctorRepository doctorRepository;
+
+    @Mock
+    private AppointmentRepository appointmentRepository;
 
     @InjectMocks
     private PrescriptionService prescriptionService;
@@ -69,6 +74,15 @@ class PrescriptionServiceTest {
 
         when(patientRepository.findById(20L))
                 .thenReturn(Optional.of(patient));
+
+        when(appointmentRepository.existsByDoctorIdAndPatientIdAndStatusIn(
+                eq(10L),
+                eq(20L),
+                eq(List.of(
+                        AppointmentStatus.CONFIRMED,
+                        AppointmentStatus.COMPLETED
+                ))
+        )).thenReturn(true);
 
         when(prescriptionRepository.save(any(Prescription.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -184,6 +198,52 @@ class PrescriptionServiceTest {
                         request, "doctor@gmail.com"));
 
         assertEquals("Patient not found", exception.getMessage());
+
+        verify(prescriptionRepository, never())
+                .save(any(Prescription.class));
+    }
+
+    @Test
+    void createPrescriptionShouldRejectPatientWithoutValidAppointment() {
+
+        AppUser doctorUser = createUser(
+                1L, "doctor@gmail.com", UserRole.DOCTOR);
+
+        AppUser patientUser = createUser(
+                2L, "patient@gmail.com", UserRole.PATIENT);
+
+        Doctor doctor = createDoctor(10L, doctorUser);
+        Patient patient = createPatient(20L, patientUser);
+
+        when(appUserRepository.findByEmail("doctor@gmail.com"))
+                .thenReturn(Optional.of(doctorUser));
+
+        when(doctorRepository.findByUserId(1L))
+                .thenReturn(Optional.of(doctor));
+
+        when(patientRepository.findById(20L))
+                .thenReturn(Optional.of(patient));
+
+        when(appointmentRepository.existsByDoctorIdAndPatientIdAndStatusIn(
+                eq(10L),
+                eq(20L),
+                eq(List.of(
+                        AppointmentStatus.CONFIRMED,
+                        AppointmentStatus.COMPLETED
+                ))
+        )).thenReturn(false);
+
+        PrescriptionRequest request = createRequest();
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> prescriptionService.createPrescription(
+                        request, "doctor@gmail.com"));
+
+        assertEquals(
+                "You can create a prescription only for patients "
+                        + "with a confirmed or completed appointment",
+                exception.getMessage());
 
         verify(prescriptionRepository, never())
                 .save(any(Prescription.class));
